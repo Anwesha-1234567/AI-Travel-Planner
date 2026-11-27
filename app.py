@@ -1,552 +1,591 @@
 
 import os
 import re
-import time
+from urllib.parse import quote
 import streamlit as st
 from dotenv import load_dotenv
 from google import genai
 
-# ==========================================
-# PAGE SETTINGS
-# ==========================================
+# =====================================================
+# CONFIGURATION
+# =====================================================
+
+load_dotenv()
+API_KEY = os.getenv("GEMINI_API_KEY")
 
 st.set_page_config(
     page_title="Voyage Luxe | AI Travel Planner",
     page_icon="✈️",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="collapsed"
 )
 
-# ==========================================
-# PREMIUM NAVY AND GOLD DESIGN
-# ==========================================
+# =====================================================
+# SESSION STATE
+# =====================================================
+
+defaults = {
+    "page": "planner",
+    "itinerary": "",
+    "trip_details": {},
+    "selected_day": 1
+}
+
+for key, value in defaults.items():
+    if key not in st.session_state:
+        st.session_state[key] = value
+
+# =====================================================
+# LUXURY DESIGN
+# =====================================================
 
 st.markdown("""
 <style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap');
+
 .stApp {
-    background-color: #0B1220;
-    color: #F5F7FA;
+    background: #101820;
+    color: #F5F1E8;
+    font-family: 'DM Sans', sans-serif;
 }
 
-.block-container {
-    max-width: 1150px;
-    padding-top: 2rem;
-    padding-bottom: 2rem;
+h1, h2, h3 {
+    font-family: 'Playfair Display', serif !important;
+    color: #E8C783 !important;
+}
+
+p, label {
+    color: #E8E5DE;
+}
+
+.brand {
+    text-align: center;
+    color: #D9B56D;
+    font-size: 14px;
+    letter-spacing: 6px;
+    font-weight: 700;
+    margin-bottom: 20px;
 }
 
 .hero {
+    background: linear-gradient(135deg, #1D3440, #263D42);
+    border: 1px solid #92784C;
+    border-radius: 20px;
+    padding: 38px 20px;
     text-align: center;
-    padding: 35px 15px;
-    background: linear-gradient(135deg, #111D32, #192944);
-    border: 1px solid #B99A54;
-    border-radius: 18px;
     margin-bottom: 25px;
 }
 
 .hero h1 {
-    color: #F0D28D;
     font-size: 42px;
     margin-bottom: 8px;
 }
 
 .hero p {
-    color: #D3DCE8;
-    font-size: 16px;
+    color: #E5DCCB;
 }
 
-.section-heading {
-    color: #F0D28D;
-    font-size: 25px;
-    font-weight: 700;
-    margin-top: 22px;
-    margin-bottom: 8px;
-}
-
-.section-description {
-    color: #C0CAD8;
-    font-size: 15px;
-    margin-bottom: 18px;
-}
-
-div[data-testid="stVerticalBlockBorderWrapper"] {
-    background-color: #111D30;
-    border: 1px solid #34445C;
+.info-card {
+    background: #1B2932;
+    border: 1px solid #806B46;
     border-radius: 15px;
-    padding: 12px;
+    padding: 20px 10px;
+    text-align: center;
+    min-height: 110px;
 }
 
-.stTextInput label,
-.stNumberInput label,
-.stSelectbox label {
-    color: #F0D28D !important;
-    font-weight: 600 !important;
+.info-card p {
+    color: #C9BFAE;
+    font-size: 12px;
+    letter-spacing: 2px;
 }
 
-.stTextInput input,
-.stNumberInput input {
-    background-color: #FFFFFF !important;
-    color: #172033 !important;
-    border: 1px solid #D4AF37 !important;
-    border-radius: 8px !important;
-    -webkit-text-fill-color: #172033 !important;
-}
-
-.stTextInput input::placeholder {
-    color: #657084 !important;
-    -webkit-text-fill-color: #657084 !important;
-}
-
-.stSelectbox div[data-baseweb="select"] > div {
-    background-color: #FFFFFF !important;
-    color: #172033 !important;
-    border-color: #D4AF37 !important;
-}
-
-.stSelectbox div[data-baseweb="select"] span {
-    color: #172033 !important;
-}
-
-div[role="listbox"] {
-    background-color: #FFFFFF !important;
-}
-
-div[role="option"] {
-    color: #172033 !important;
-}
-
-.stButton button {
-    background-color: #D4AF37 !important;
-    color: #101827 !important;
-    border: none !important;
-    border-radius: 9px !important;
-    font-weight: 700 !important;
-    padding: 12px 20px !important;
-    width: 100%;
-}
-
-.stButton button:hover {
-    background-color: #F0D28D !important;
-    color: #101827 !important;
-}
-
-.day-title {
-    color: #F0D28D;
-    font-size: 25px;
-    font-weight: 700;
-    margin-top: 15px;
-    margin-bottom: 12px;
-}
-
-.summary-title {
-    color: #F0D28D;
+.info-card h3 {
     font-size: 24px;
-    font-weight: 700;
-    margin-top: 25px;
+    margin: 5px 0;
+}
+
+.day-card {
+    background: #1B2932;
+    border: 1px solid #806B46;
+    border-radius: 15px;
+    padding: 18px;
     margin-bottom: 12px;
 }
 
-.stMarkdown p,
-.stMarkdown li {
-    color: #F1F4F8;
-    line-height: 1.7;
+.day-card p {
+    color: #D5D0C7;
 }
 
-hr {
-    border-color: #34445C;
+div.stButton > button {
+    background: #D9B56D;
+    color: #17232A;
+    border: none;
+    border-radius: 10px;
+    font-weight: 700;
+    min-height: 42px;
 }
 
-@media (max-width: 600px) {
-    .hero h1 {
-        font-size: 30px;
-    }
+div.stButton > button:hover {
+    background: #F0D49A;
+    color: #17232A;
+}
 
-    .block-container {
-        padding-left: 1rem;
-        padding-right: 1rem;
-    }
+div[data-testid="stForm"] {
+    background: #192731;
+    border: 1px solid #806B46;
+    border-radius: 18px;
+    padding: 25px;
+}
+
+div[data-testid="stExpander"] {
+    background: #1B2932;
+    border: 1px solid #806B46;
+    border-radius: 12px;
+}
+
+.footer {
+    text-align: center;
+    color: #A6A093;
+    font-size: 12px;
+    margin-top: 45px;
+    padding: 15px;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# ==========================================
-# LOAD GEMINI API KEY
-# ==========================================
 
-load_dotenv()
+# =====================================================
+# IMAGE FUNCTION
+# =====================================================
 
-api_key = os.getenv("GEMINI_API_KEY")
 
-# ==========================================
-# HERO SECTION
-# ==========================================
+def get_travel_image(search_text, width=1200, height=650, image_number=0):
 
-st.markdown("""
-<div class="hero">
-    <h1>✈️ VOYAGE LUXE</h1>
-    <p>Your journey, thoughtfully planned by AI.</p>
-    <p>Discover places, experiences and memories made for you.</p>
-</div>
-""", unsafe_allow_html=True)
+    images = [
+        "photo-1507525428034-b723cf961d3e",
+        "photo-1476514525535-07fb3b4ae5f1",
+        "photo-1464822759023-fed622ff2c3b",
+        "photo-1500530855697-b586d89ba3ee",
+        "photo-1470770841072-f978cf4d019e",
+        "photo-1518837695005-2083093ee35b",
+        "photo-1501785888041-af3ef285b470",
+        "photo-1441974231531-c6227db76b6e",
+        "photo-1530789253388-582c481c54b0",
+        "photo-1469474968028-56623f02e42e",
+        "photo-1497250681960-ef046c08a56e",
+        "photo-1500534623283-312aade485b7",
+        "photo-1519046904884-53103b34b206",
+        "photo-1501785888041-af3ef285b470"
+    ]
 
-# ==========================================
-# TRIP DETAILS
-# ==========================================
+    selected_image = images[image_number % len(images)]
+
+    return (
+        f"https://images.unsplash.com/{selected_image}"
+        f"?auto=format&fit=crop&w={width}&q=80"
+    )
+
+
+
+# =====================================================
+# AI ITINERARY GENERATION
+# =====================================================
+
+def generate_itinerary(destination, days, travellers, budget, style, food):
+
+    client = genai.Client(api_key=API_KEY)
+
+    prompt = f"""
+    Act as a professional travel planner.
+
+    Create a detailed travel itinerary.
+
+    Destination: {destination}
+    Duration: {days} days
+    Travellers: {travellers}
+    Total budget: ₹{budget}
+    Travel style: {style}
+    Food preference: {food}
+
+    Instructions:
+    1. Create exactly {days} days of itinerary.
+    2. Use headings like ## Day 1: Exploring the Destination.
+    3. Include morning, afternoon and evening activities.
+    4. Suggest real attractions and places.
+    5. Include approximate costs in Indian Rupees.
+    6. Suggest local food and transportation.
+    7. Include practical travel tips.
+    8. Keep the plan within the budget as much as possible.
+    9. Do not invent exact opening hours or reservation availability.
+
+    At the end include:
+    ## Estimated Budget Breakdown
+    ## Travel Tips
+    ## Important Things to Remember
+
+    Make the itinerary clear, attractive and useful.
+    """
+
+    response = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=prompt
+    )
+
+    return response.text
+
+
+# =====================================================
+# SPLIT ITINERARY INTO DAYS
+# =====================================================
+
+def get_day_sections(itinerary):
+
+    sections = re.split(
+        r"(?=^##\s*Day\s+\d+)",
+        itinerary,
+        flags=re.MULTILINE | re.IGNORECASE
+    )
+
+    return [
+        section.strip()
+        for section in sections
+        if re.match(
+            r"^##\s*Day\s+\d+",
+            section.strip(),
+            re.IGNORECASE
+        )
+    ]
+
+
+def get_day_title(day_text):
+
+    return day_text.split("\n")[0].replace("##", "").strip()
+
+
+# =====================================================
+# HEADER
+# =====================================================
 
 st.markdown(
-    '<div class="section-heading">Plan Your Journey</div>',
+    '<div class="brand">VOYAGE LUXE</div>',
     unsafe_allow_html=True
 )
 
-st.markdown(
-    '<div class="section-description">'
-    'Tell us about your trip and let AI create a personalised itinerary.'
-    '</div>',
-    unsafe_allow_html=True
-)
 
-with st.container(border=True):
-    destination = st.text_input(
-        "📍 Destination",
-        placeholder="e.g. Goa, Manali, Kerala"
-    )
+# =====================================================
+# PAGE 1: TRIP PLANNER
+# =====================================================
 
-    col1, col2 = st.columns(2)
+if st.session_state.page == "planner":
 
-    with col1:
-        days = st.number_input(
-            "📅 Number of days",
-            min_value=1,
-            max_value=30,
-            value=3,
-            step=1
-        )
+    st.markdown("""
+    <div class="hero">
+        <h1>Discover Your Next Journey</h1>
+        <p>Beautiful destinations. Thoughtful plans. Unforgettable experiences.</p>
+    </div>
+    """, unsafe_allow_html=True)
 
-        travellers = st.number_input(
-            "👥 Number of travellers",
-            min_value=1,
-            max_value=50,
-            value=2,
-            step=1
-        )
-
-    with col2:
-        budget = st.number_input(
-            "💰 Total budget (₹)",
-            min_value=1000,
-            max_value=10000000,
-            value=15000,
-            step=1000
-        )
-
-        travel_style = st.selectbox(
-            "✨ Travel style",
-            [
-                "Relaxed",
-                "Adventure",
-                "Family",
-                "Romantic",
-                "Budget",
-                "Luxury",
-                "Food & Culture"
-            ]
-        )
-
-    food = st.selectbox(
-        "🍽️ Food preference",
-        [
-            "No preference",
-            "Vegetarian",
-            "Non-vegetarian",
-            "Vegan"
-        ]
-    )
-
-    generate_button = st.button(
-        "✨ Generate My Travel Itinerary",
+    st.image(
+        get_travel_image("beautiful luxury tropical travel landscape"),
         use_container_width=True
     )
 
-# ==========================================
-# GENERATE ITINERARY
-# ==========================================
+    st.markdown("## Plan Your Perfect Trip")
 
-if generate_button:
+    st.write(
+        "Tell us about your journey. Our AI will create a personalised travel experience."
+    )
 
-    if not destination.strip():
-        st.warning("Please enter your destination first.")
+    with st.form("trip_form"):
 
-    elif not api_key:
-        st.error(
-            "Gemini API key not found. Please check your .env file."
+        col1, col2 = st.columns(2)
+
+        with col1:
+            destination = st.text_input(
+                "Destination",
+                placeholder="Example: Goa, Manali, Jaipur"
+            )
+
+            days = st.selectbox(
+                "Number of days",
+                [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14]
+            )
+
+            travellers = st.number_input(
+                "Number of travellers",
+                min_value=1,
+                max_value=20,
+                value=2
+            )
+
+        with col2:
+            budget = st.number_input(
+                "Total budget (₹)",
+                min_value=1000,
+                max_value=1000000,
+                value=20000,
+                step=1000
+            )
+
+            style = st.selectbox(
+                "Travel style",
+                [
+                    "Adventure",
+                    "Relaxation",
+                    "Luxury",
+                    "Budget Friendly",
+                    "Cultural",
+                    "Nature and Wildlife"
+                ]
+            )
+
+            food = st.selectbox(
+                "Food preference",
+                [
+                    "Vegetarian",
+                    "Non-Vegetarian",
+                    "Vegan",
+                    "No Preference"
+                ]
+            )
+
+        submitted = st.form_submit_button(
+            "✨ Generate My Travel Plan",
+            use_container_width=True
         )
 
-    else:
-        client = genai.Client(api_key=api_key)
+    if submitted:
 
-        prompt = f"""
-You are a helpful and practical travel planner.
+        if not destination.strip():
+            st.warning("Please enter your destination.")
 
-Create a personalised travel itinerary using these details:
+        elif not API_KEY:
+            st.error("Gemini API key was not found. Check your .env file.")
 
-Destination: {destination}
-Number of days: {days}
-Number of travellers: {travellers}
-Total trip budget: ₹{budget}
-Travel style: {travel_style}
-Food preference: {food}
+        else:
 
-IMPORTANT FORMATTING RULES:
+            with st.spinner("Crafting your personalised travel experience..."):
 
-Create a separate section for every day using these exact headings:
+                try:
+                    result = generate_itinerary(
+                        destination,
+                        days,
+                        travellers,
+                        budget,
+                        style,
+                        food
+                    )
 
-## Day 1 — [Theme of the day]
+                    if not result:
+                        st.error("No itinerary was returned. Please try again.")
 
-### 🌅 Morning
-Suggest an activity and an approximate cost.
+                    else:
+                        st.session_state.itinerary = result
 
-### ☀️ Afternoon
-Suggest an activity and an approximate cost.
+                        st.session_state.trip_details = {
+                            "destination": destination,
+                            "days": days,
+                            "travellers": travellers,
+                            "budget": budget,
+                            "style": style,
+                            "food": food
+                        }
 
-### 🌙 Evening
-Suggest an activity and an approximate cost.
+                        st.session_state.selected_day = 1
+                        st.session_state.page = "overview"
+                        st.rerun()
 
-### 🍽️ Food Recommendations
-Suggest suitable food and approximate prices.
+                except Exception as e:
+                    st.error(f"Something went wrong: {e}")
 
-### 💰 Estimated Daily Expense
-Give an approximate daily expense.
+    st.markdown(
+        '<div class="footer">VOYAGE LUXE · Your AI-powered travel companion</div>',
+        unsafe_allow_html=True
+    )
 
-Repeat this format for Day 2, Day 3 and every remaining day,
-up to Day {days}.
 
-After all daily sections, add these headings:
+# =====================================================
+# PAGE 2: TRIP OVERVIEW
+# =====================================================
 
-## Overall Budget Breakdown
-Show approximate costs for accommodation, food, transport,
-activities and other expenses. Explain whether the plan fits
-the total budget.
+elif st.session_state.page == "overview":
 
-## Top Places to Visit
-List the main attractions.
+    details = st.session_state.trip_details
+    destination = details.get("destination", "Your Trip")
+    itinerary = st.session_state.itinerary
+    day_sections = get_day_sections(itinerary)
 
-## Recommended Local Foods
-Suggest local dishes suitable for the food preference.
+    if st.button("← Plan Another Trip"):
+        st.session_state.page = "planner"
+        st.rerun()
 
-## Transportation Suggestions
-Recommend practical ways to travel locally.
+    st.image(
+        get_travel_image(destination + " famous tourist destination"),
+        use_container_width=True
+    )
 
-## Packing Checklist
-Give a useful checklist.
+    st.markdown(f"""
+    <div class="hero">
+        <h1>{destination}</h1>
+        <p>Your personalised journey is ready to explore.</p>
+    </div>
+    """, unsafe_allow_html=True)
 
-## Important Travel Tips
-Include practical advice.
+    col1, col2, col3 = st.columns(3)
 
-Keep the plan suitable for the budget and travel style.
-Consider the number of travellers when estimating costs.
-Do not invent precise real-time prices, opening hours or availability.
-Label costs as estimates and advise checking current details.
-Use clear bullet points and friendly language.
-"""
-
+    with col1:
         st.markdown(
-            '<div class="section-heading">Your Journey Awaits</div>',
+            f'<div class="info-card"><p>DURATION</p><h3>{details.get("days", 0)} Days</h3></div>',
             unsafe_allow_html=True
         )
 
-        with st.spinner(
-            "✈️ Crafting your personalised travel experience..."
-        ):
-            try:
-                response = None
+    with col2:
+        st.markdown(
+            f'<div class="info-card"><p>TRAVELLERS</p><h3>{details.get("travellers", 0)}</h3></div>',
+            unsafe_allow_html=True
+        )
 
-                # Retry temporary Gemini server errors
-                for attempt in range(3):
-                    try:
-                        response = client.models.generate_content(
-                            model="gemini-3.5-flash-lite",
-                            contents=prompt
-                        )
-                        break
+    with col3:
+        st.markdown(
+            f'<div class="info-card"><p>YOUR BUDGET</p><h3>₹{details.get("budget", 0):,}</h3></div>',
+            unsafe_allow_html=True
+        )
 
-                    except Exception as e:
-                        error_message = str(e)
+    st.write("")
+    st.markdown("## Your Journey")
 
-                        if (
-                            "503" in error_message
-                            or "UNAVAILABLE" in error_message
-                        ):
-                            if attempt < 2:
-                                wait_time = 5 * (attempt + 1)
-                                st.warning(
-                                    "Gemini is busy. "
-                                    f"Retrying in {wait_time} seconds..."
-                                )
-                                time.sleep(wait_time)
-                            else:
-                                raise
-                        else:
-                            raise
+    st.write(
+        f"Explore your {details.get('days')} days in {destination}, planned around your travel preferences."
+    )
 
-                # Display the generated itinerary
-                if response and response.text:
-                    itinerary_text = response.text.strip()
+    if day_sections:
 
-                    st.success(
-                        "🎉 Your travel itinerary is ready!"
+        for index, day in enumerate(day_sections, start=1):
+
+            title = get_day_title(day)
+
+            with st.container():
+
+                col1, col2 = st.columns([1, 1.5])
+
+                with col1:
+                    st.image(
+                        get_travel_image(
+                            destination + " travel sightseeing landscape " + title,
+                            700,
+                            450,
+                            index - 1
+                        ),
+                        use_container_width=True
                     )
 
-                    # Find headings such as "Day 1 — Beach Day"
-                    
-                    # Find each day's heading
-                    day_pattern = re.compile(
-                        r"(?im)^\s*(?:#{1,3}\s*)?(?:\*\*)?(Day\s+\d+\b[^\n]*?)(?:\*\*)?\s*$"
+                with col2:
+                    st.markdown(
+                        f"""
+                        <div class="day-card">
+                            <p style="color:#D9B56D; letter-spacing:2px;">DAY {index}</p>
+                            <h3>{title}</h3>
+                            <p>Discover the experiences and places planned for this day.</p>
+                        </div>
+                        """,
+                        unsafe_allow_html=True
                     )
 
-                    
-                    # Clean up the AI response
-                    itinerary_text = itinerary_text.replace("\r\n", "\n")
+                    if st.button(
+                        f"Explore Day {index} →",
+                        key=f"explore_{index}",
+                        use_container_width=True
+                    ):
+                        st.session_state.selected_day = index
+                        st.session_state.page = "day"
+                        st.rerun()
 
-                    # Match day headings with or without Markdown
-                    day_pattern = re.compile(
-                        r"(?im)^\s*#{0,3}\s*\*{0,2}\s*"
-                        r"(Day\s+\d+\s*[—–:-]?[^\n]*)"
-                    )
+    else:
+        st.warning("The itinerary could not be separated into individual days.")
+        st.markdown(itinerary)
 
-                    parts = day_pattern.split(itinerary_text)
+    st.markdown("---")
+    st.markdown("## More Travel Information")
 
-                    if len(parts) >= 3:
-                        # Display any introduction before Day 1
-                        introduction = parts[0].strip()
-                        if introduction:
-                            st.markdown(introduction)
+    with st.expander("Estimated Budget Breakdown"):
+        st.markdown(itinerary)
 
-                        # Each pair contains a day heading and its content
-                        for i in range(1, len(parts), 2):
-                            day_title = parts[i].strip().strip("*")
-                            day_content = parts[i + 1].strip()
+    with st.expander("Your Travel Preferences"):
+        st.write(f"**Travel style:** {details.get('style')}")
+        st.write(f"**Food preference:** {details.get('food')}")
 
-                            # Separate the final summary from the last day
-                            summary_match = re.search(
-                                r"(?im)^\s*#{1,3}\s*"
-                                r"(?:Overall Budget|Budget Breakdown|"
-                                r"Top Places|Recommended Local Foods|"
-                                r"Transportation Suggestions|Packing Checklist|"
-                                r"Important Travel Tips)\b.*$",
-                                day_content
-                            )
-
-                            summary_text = ""
-                            if summary_match:
-                                summary_text = day_content[
-                                    summary_match.start():
-                                ].strip()
-                                day_content = day_content[
-                                    :summary_match.start()
-                                ].strip()
-
-                            st.markdown(
-                                f'<div class="day-title">'
-                                f'✨ {day_title}</div>',
-                                unsafe_allow_html=True
-                            )
-
-                            with st.container(border=True):
-                                st.markdown(day_content)
-
-                            if summary_text:
-                                st.markdown(
-                                    '<div class="summary-title">'
-                                    '✨ Your Trip Summary</div>',
-                                    unsafe_allow_html=True
-                                )
-                                with st.container(border=True):
-                                    st.markdown(summary_text)
-
-                    else:
-                        with st.container(border=True):
-                            st.markdown(itinerary_text)
+    st.markdown(
+        '<div class="footer">VOYAGE LUXE · Travel beautifully, travel confidently</div>',
+        unsafe_allow_html=True
+    )
 
 
-                    # Find the summary section
-                    summary_pattern = re.compile(
-                        r"(?im)^\s*#{1,3}\s*"
-                        r"(?:Overall Budget Breakdown|Overall Budget|"
-                        r"Budget Breakdown|Top Places to Visit|Top Places|"
-                        r"Recommended Local Foods|Transportation Suggestions|"
-                        r"Packing Checklist|Important Travel Tips)\b.*$"
-                    )
+# =====================================================
+# PAGE 3: INDIVIDUAL DAY DETAILS
+# =====================================================
 
-                    if day_matches:
-                        # Locate the first summary heading after the final day
-                        summary_start = len(itinerary_text)
-                        summary_match = summary_pattern.search(
-                            itinerary_text,
-                            day_matches[-1].end()
-                        )
+elif st.session_state.page == "day":
 
-                        if summary_match:
-                            summary_start = summary_match.start()
+    details = st.session_state.trip_details
+    destination = details.get("destination", "Your Destination")
+    day_sections = get_day_sections(st.session_state.itinerary)
+    selected_day = st.session_state.selected_day
 
-                        # Create a separate card for every day
-                        for i, match in enumerate(day_matches):
-                            start = match.end()
+    if st.button("← Back to Trip Overview"):
+        st.session_state.page = "overview"
+        st.rerun()
 
-                            if i + 1 < len(day_matches):
-                                end = day_matches[i + 1].start()
-                            else:
-                                end = summary_start
+    if day_sections and 1 <= selected_day <= len(day_sections):
 
-                            day_content = itinerary_text[start:end].strip()
+        current_day = day_sections[selected_day - 1]
+        title = get_day_title(current_day)
 
-                            st.markdown(
-                                f'<div class="day-title">✨ '
-                                f'{match.group(1).strip()}</div>',
-                                unsafe_allow_html=True
-                            )
+        st.image(
+            get_travel_image(
+                destination + " sightseeing travel " + title,
+                1200,
+                550,
+                selected_day - 1
+            ),
+            use_container_width=True
+        )
 
-                            with st.container(border=True):
-                                st.markdown(day_content)
+        st.markdown(
+            f'<div class="brand">DAY {selected_day} · {destination.upper()}</div>',
+            unsafe_allow_html=True
+        )
 
-                        # Display the trip summary in a separate card
-                        if summary_start < len(itinerary_text):
-                            summary_text = itinerary_text[summary_start:].strip()
+        st.markdown(f"# {title}")
 
-                            st.markdown(
-                                '<div class="summary-title">'
-                                '✨ Your Trip Summary</div>',
-                                unsafe_allow_html=True
-                            )
+        st.markdown(current_day)
 
-                            with st.container(border=True):
-                                st.markdown(summary_text)
+    else:
+        st.warning("Day details are not available.")
 
-                    else:
-                        # Fallback if the AI uses unexpected headings
-                        with st.container(border=True):
-                            st.markdown(itinerary_text)
+    st.markdown("---")
 
+    col1, col2, col3 = st.columns(3)
 
-            except Exception as e:
-                st.error(
-                    "We couldn't generate your itinerary right now. "
-                    "Please try again in a few minutes."
-                )
+    with col1:
+        if selected_day > 1:
+            if st.button("← Previous Day"):
+                st.session_state.selected_day -= 1
+                st.rerun()
 
-                with st.expander("Technical details"):
-                    st.code(str(e))
+    with col2:
+        st.markdown(
+            f"<p style='text-align:center;'>Day {selected_day} of {len(day_sections)}</p>",
+            unsafe_allow_html=True
+        )
 
-# ==========================================
-# FOOTER
-# ==========================================
+    with col3:
+        if selected_day < len(day_sections):
+            if st.button("Next Day →"):
+                st.session_state.selected_day += 1
+                st.rerun()
 
-st.markdown("---")
-
-st.markdown("""
-<div style="text-align:center; padding:12px;">
-    <p style="color:#f0d28d; font-size:14px; font-weight:700;">
-        VOYAGE LUXE
-    </p>
-    <p style="color:#b9c4d2; font-size:12px;">
-        Crafted for curious travellers • Powered by Generative AI
-    </p>
-</div>
-""", unsafe_allow_html=True)
+    st.markdown(
+        '<div class="footer">VOYAGE LUXE · Make every journey memorable</div>',
+        unsafe_allow_html=True
+    )
